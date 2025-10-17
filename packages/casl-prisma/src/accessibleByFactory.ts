@@ -21,11 +21,7 @@ const proxyHandlers: ProxyHandler<{ _ability: AnyAbility, _action: string }> = {
     const prismaQuery = Object.create(null);
 
     if (query.$or) {
-      prismaQuery.OR = query.$or;
-    }
-
-    if (query.$and) {
-      prismaQuery.AND = query.$and;
+      prismaQuery.OR = query.$or.map(condition => "$and" in condition ? { AND: condition.$and } : condition);
     }
 
     return prismaQuery;

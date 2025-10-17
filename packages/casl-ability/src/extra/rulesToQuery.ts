@@ -5,8 +5,7 @@ import { ExtractSubjectType } from '../types';
 
 export type RuleToQueryConverter<T extends AnyAbility, R = object> = (rule: RuleOf<T>) => R;
 export interface AbilityQuery<T = object> {
-  $or?: T[]
-  $and?: T[]
+  $or?: (T | { $and: T[]})[];
 }
 
 export function rulesToQuery<T extends AnyAbility, R = object>(
@@ -15,39 +14,52 @@ export function rulesToQuery<T extends AnyAbility, R = object>(
   subjectType: ExtractSubjectType<Parameters<T['rulesFor']>[1]>,
   convert: RuleToQueryConverter<T, R>
 ): AbilityQuery<R> | null {
-  const $and: Generics<T>['conditions'][] = [];
   const $or: Generics<T>['conditions'][] = [];
+  const $and: Generics<T>['conditions'][] = [];
+
   const rules = ability.rulesFor(action, subjectType);
 
   for (let i = 0; i < rules.length; i++) {
     const rule = rules[i];
-    const list = rule.inverted ? $and : $or;
 
-    if (!rule.conditions) {
-      if (rule.inverted) {
-        // stop if inverted rule without fields and conditions
+    if(rule.conditions){
+      $and.push(convert(rule));
+    }
+
+    // create new group if the rule isn't inverted or it's the last rule
+    if ($and.length > 0 && (!rule.inverted || i === rules.length - 1 || !rule.conditions)) {
+      // push $and only if there are multiple rules
+      if($and.length > 1){
+        $or.push({ $and: [...$and] });
+      } else {
+        $or.push({ ...$and[0] });
+      }
+      $and.length = 0;
+    }
+
+    if(!rule.conditions){
+      if(rule.inverted) {
+        // if it disallows reading all types then remove previous conditions
         // Example:
         // can('read', 'Post', { id: 2 })
         // cannot('read', "Post")
         // can('read', 'Post', { id: 5 })
-        break;
+        return $or.length > 0 ? { $or } : null
       } else {
         // if it allows reading all types then remove previous conditions
         // Example:
         // can('read', 'Post', { id: 1 })
         // can('read', 'Post')
         // cannot('read', 'Post', { status: 'draft' })
-        return $and.length ? { $and } : {};
+        return $or.length > 0 ? { $or } : {};
       }
-    } else {
-      list.push(convert(rule));
     }
   }
 
   // if there are no regular conditions and the where no rule without condition
   // then user is not allowed to perform this action on this subject type
   if (!$or.length) return null;
-  return $and.length ? { $or, $and } : { $or };
+  return { $or };
 }
 
 function ruleToAST(rule: RuleOf<AnyAbility>): Condition {
@@ -69,13 +81,7 @@ export function rulesToAST<T extends AnyAbility>(
     return null;
   }
 
-  if (!query.$and) {
-    return query.$or ? buildOr(query.$or) : buildAnd([]);
-  }
-
-  if (query.$or) {
-    query.$and.push(buildOr(query.$or));
-  }
-
-  return buildAnd(query.$and);
+  return query.$or
+    ? buildOr(query.$or.map(condition => "$and" in condition ? buildAnd(condition.$and) : condition))
+    : buildAnd([]);
 }

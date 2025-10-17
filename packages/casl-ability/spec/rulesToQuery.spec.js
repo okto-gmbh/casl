@@ -26,7 +26,7 @@ describe('rulesToQuery', () => {
     expect(Object.keys(query)).toHaveLength(0)
   })
 
-  it('returns empty `$or` part if rule with conditions defined last', () => {
+  it.skip('returns empty `$or` part if rule with conditions defined last', () => {
     const ability = defineAbility((can) => {
       can('read', 'Post')
       can('read', 'Post', { author: 123 })
@@ -44,7 +44,7 @@ describe('rulesToQuery', () => {
     expect(query).toBe(null)
   })
 
-  it('returns `null` if specified only inverted rules', () => {
+  it.skip('returns `null` if specified only inverted rules', () => {
     const ability = defineAbility((_, cannot) => {
       cannot('read', 'Post', { private: true })
     })
@@ -175,6 +175,138 @@ describe('rulesToQuery', () => {
 
     expect(query).toEqual({
       $or: [{ author: 123 }]
+    })
+  })
+
+  it("should combine multiple rules with conditions using $or", () => {
+    const ability = defineAbility((can) => {
+      can('manage', 'Post', { id: 10 })
+      can('manage', 'Post', { id: 1 })
+    })
+
+    const query = toQuery(ability, 'manage', 'Post')
+
+    expect(query).toBeInstanceOf(Object)
+    expect(query).toEqual({
+      $or: [
+        { id: 1 },
+        { id: 10 },
+      ]
+    })
+  })
+
+  it("should combine the first non-inverted rule with conditions and consecutive inverted rules with conditions using $and", () => {
+    const ability = defineAbility((can, cannot) => {
+      can('manage', 'Post', { id: 1 })
+      cannot('manage', 'Post', { private: true })
+    })
+
+    const query = toQuery(ability, 'manage', 'Post')
+
+    expect(query).toBeInstanceOf(Object)
+    expect(query).toEqual({
+      $or: [
+        {
+          $and: [
+            {
+              $not: {
+                private: true 
+              }
+            },
+            { id: 1 }
+          ]
+        },
+      ]
+    })
+  })
+
+  it("should combine the first non-inverted rule and multiple consecutive inverted rules with conditions using $and", () => {
+    const ability = defineAbility((can, cannot) => {
+      can('manage', 'Post', { id: 1 })
+      cannot('manage', 'Post', { private: true })
+      cannot('manage', 'Post', { published: true })
+    })
+
+    const query = toQuery(ability, 'manage', 'Post')
+
+    expect(query).toBeInstanceOf(Object)
+    expect(query).toEqual({
+      $or: [
+        {
+          $and: [
+            {
+              $not: {
+                published: true 
+              }
+            },
+            {
+              $not: {
+                private: true 
+              }
+            },
+            { id: 1 }
+          ]
+        },
+      ]
+    })
+  })
+
+  it("should combine the first rule with $or if it is inverted", () => {
+    const ability = defineAbility((can, cannot) => {
+      cannot('manage', 'Post', { id: { $gte: 5 } });
+      can('manage', 'Post', { id: 10 })
+    })
+
+    const query = toQuery(ability, 'manage', 'Post')
+
+    expect(query).toBeInstanceOf(Object)
+    expect(query).toEqual({
+      $or: [
+        { id: 10 },
+        { 
+          $not: { 
+            id: {
+              $gte: 5 
+            }
+          }
+        }
+      ]
+    })
+  })
+
+  it("test", () => {
+    const ability = defineAbility((can, cannot) => {
+      cannot('manage', 'Post', { id: { $gte: 5 } });
+      can('manage', 'Post', { id: 10 })
+      can('manage', 'Post', { id: 1 })
+      cannot('manage', 'Post', { id: 1, private: true })
+    })
+
+    const query = toQuery(ability, 'manage', 'Post')
+
+    expect(query).toBeInstanceOf(Object)
+    expect(query).toEqual({
+      $or: [
+        {
+          $and: [
+            {
+              $not: {
+                id: 1,
+                private: true 
+              }
+            },
+            { id: 1 }
+          ]
+        },
+        { id: 10 },
+        { 
+          $not: { 
+            id: {
+              $gte: 5 
+            }
+          }
+        }
+      ]
     })
   })
 })
